@@ -1,18 +1,162 @@
 version: 2
 updates:
   - package-ecosystem: "maven"
+    # "/" spans the aggregator pom.xml and every module in its <modules> list
+    # (bom, parent, binder, binder-core, starter, otel instrumentation and its
+    # tests). Do NOT split this into per-module 'directory' entries to cut PR
+    # count - each directory gets its own job and its own PR per coordinate,
+    # which makes it worse. 'groups' below is the correct lever.
     directory: "/"
     schedule:
       interval: "daily"
-    open-pull-requests-limit: 50
-    allow:
-      - dependency-name: "com.solace.*"
-      - dependency-name: "com.solacesystems:*"
-      - dependency-name: "org.springframework.*"
-      - dependency-name: "io.opentelemetry.*"
-      - dependency-name: "org.sonatype.central:*"
+      # Pinned so PRs land at the start of a working day rather than at an
+      # arbitrary hour.
+      time: "07:00"
+      timezone: "America/Toronto"
+    # Was 50 (#177, 2022). With a daily schedule that queue was deep enough that
+    # 160+ bot PRs have been closed unmerged, most of them superseded by the next
+    # day's bump before anyone looked. 10 keeps the queue reviewable. This limit
+    # does not apply to security updates, which have their own cap.
+    open-pull-requests-limit: 10
+    #
+    # There is deliberately NO 'allow' block. Please do not add one back.
+    #
+    # Until DATAGO-154627 this entry allowed only com.solace.*, com.solacesystems:*,
+    # org.springframework.*, io.opentelemetry.* and org.sonatype.central:*.
+    # 'allow' REPLACES the default of watching every dependency, so everything
+    # else fell out of version updates - every Maven build plugin, junit-pioneer,
+    # commons-logging, jakarta/javax.annotation-api, the testcontainers, grpc and
+    # protobuf BOMs, auto-service and git-commit-id-plugin. None of those has
+    # ever had a Dependabot PR.
+    #
+    # It also missed one of our own libraries: "com.solace.*" cannot match
+    # com.solace:solace-opentelemetry-jcsmp-integration, because after
+    # "com.solace" a Maven coordinate has ":" not ".". That dependency has sat
+    # at 1.2.0 since it was added in #362 (2025-03).
+    #
+    # 'allow' does NOT gate security updates on github.com, so it was only ever
+    # causing drift. Volume is handled by the limit above, 'cooldown', 'groups'
+    # and the narrow major 'ignore' below - none of which go stale when someone
+    # adds a dependency.
+    #
+    ignore:
+      # Major bumps of the Apache Maven plugins (deploy, gpg, release, invoker,
+      # javadoc, source, surefire, failsafe, ...) are held back. Several of them
+      # only run in the release profiles / release workflow, so a green
+      # build-test.yml run proves nothing about a major bump of them - that
+      # needs a person and a test release.
+      #
+      # This is intentionally NOT a blanket "*" rule: Spring Cloud is calendar
+      # versioned, so every yearly train (2024.0.0, 2025.0.0, 2026.0.0) is a
+      # "major", and those bot PRs are routinely merged (#344, #380, #538).
+      # A "*" major ignore would silently stop them.
+      #
+      # 'update-types' is used ALONE on purpose: alone it affects version updates
+      # only, so a security fix that exists only as a major release still opens
+      # a PR. Do not add a 'versions' key to this rule - that would suppress
+      # security updates too.
+      - dependency-name: "org.apache.maven*"
+        update-types: ["version-update:semver-major"]
     cooldown:
+      # Soak third-party releases 3 days; our own libraries are adopted on sight.
+      # 1. Cooldown only works because default-days is set; 'exclude' alone does
+      #    nothing.
+      # 2. Cooldown applies to VERSION updates only. A security PR opens
+      #    immediately whatever is set here.
       default-days: 3
       exclude:
         - "com.solace.*"
+        # com.solace.* cannot match the bare com.solace group id (":" follows,
+        # not "."), so com.solace:solace-opentelemetry-jcsmp-integration needs
+        # its own entry to be treated as in-house like the rest.
+        - "com.solace:*"
         - "com.solacesystems:*"
+    groups:
+      # Each group below is coordinates that must move together. Ungrouped, one
+      # release opens one PR per coordinate, and history shows them opened and
+      # closed in pairs (e.g. #455/#456, #470/#471, #473/#474, #486/#487).
+      #
+      # version-updates and security-updates cannot share a group, so every
+      # pattern set is declared twice. Without the security half, one advisory
+      # against a family opens one PR per coordinate.
+      #
+      # Patterns without a colon span the group id and all its sub-group ids.
+
+      # sol-jcsmp and sol-jms ship together under the same version number.
+      solace-messaging-api:
+        applies-to: version-updates
+        patterns:
+          - "com.solacesystems:*"
+      solace-messaging-api-security:
+        applies-to: security-updates
+        patterns:
+          - "com.solacesystems:*"
+
+      # opentelemetry-javaagent (X.Y.Z) and opentelemetry-instrumentation-bom-alpha
+      # (X.Y.Z-alpha) are one upstream release and must stay in lockstep.
+      opentelemetry-agent:
+        applies-to: version-updates
+        patterns:
+          - "io.opentelemetry.javaagent*"
+          - "io.opentelemetry.instrumentation*"
+      opentelemetry-agent-security:
+        applies-to: security-updates
+        patterns:
+          - "io.opentelemetry.javaagent*"
+          - "io.opentelemetry.instrumentation*"
+
+      # Build plugins, newly visible now the allow-list is gone. Grouped so the
+      # first run after DATAGO-154627 opens one PR for them instead of a dozen.
+      maven-build-plugins:
+        applies-to: version-updates
+        patterns:
+          - "org.apache.maven*"
+          - "org.codehaus.mojo*"
+      maven-build-plugins-security:
+        applies-to: security-updates
+        patterns:
+          - "org.apache.maven*"
+          - "org.codehaus.mojo*"
+
+      # Keep independent libraries OUT of groups - batching unrelated coordinates
+      # makes a CI failure harder to bisect.
+
+  # ---------------------------------------------------------------------------
+  # GitHub Actions
+  #
+  # Every third-party action in .github/workflows is pinned to a commit SHA,
+  # which is correct - and exactly why this entry is needed. A SHA pin is frozen
+  # until something rewrites it. Dependabot understands the
+  # 'uses: owner/repo@<sha> # vX.Y.Z' idiom and rewrites both the SHA and the
+  # comment, so the pin stays immutable AND current.
+  #
+  # "/" covers .github/workflows. There are no composite actions under
+  # .github/actions in this repo; if one is added, switch to 'directories' with
+  # "/" and "/.github/actions/*".
+  #
+  # No semver-major 'ignore' here on purpose: action majors are routine and the
+  # SHA pin is what provides the safety.
+  #
+  # Not fixable here: sca-scan-and-guard.yml calls
+  # SolaceDev/solace-public-workflows/.github/workflows/sca-scan-and-guard.yaml@main.
+  # Dependabot cannot update a branch ref. That repo does publish tags
+  # (v1.0.0 - v1.0.3, checked for DATAGO-154627), so pinning it is possible but
+  # is a workflow change for the workflow's owner, not part of this config.
+  # ---------------------------------------------------------------------------
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "07:00"
+      timezone: "America/Toronto"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      github-actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
