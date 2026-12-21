@@ -4,12 +4,12 @@ import com.solace.spring.cloud.stream.binder.health.indicators.FlowHealthIndicat
 import org.springframework.boot.health.contributor.CompositeHealthContributor;
 import org.springframework.boot.health.contributor.HealthContributors;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 public final class FlowsHealthContributor implements CompositeHealthContributor {
-	private final Map<String, FlowHealthIndicator> flowHealthContributor = new HashMap<>();
+	private final Map<String, FlowHealthIndicator> flowHealthContributor = new ConcurrentHashMap<>();
 
 	public void addFlowContributor(String flowId, FlowHealthIndicator flowHealthIndicator) {
 		flowHealthContributor.put(flowId, flowHealthIndicator);
