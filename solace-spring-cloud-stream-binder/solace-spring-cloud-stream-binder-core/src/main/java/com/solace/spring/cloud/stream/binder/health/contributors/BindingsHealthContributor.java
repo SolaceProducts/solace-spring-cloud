@@ -3,12 +3,12 @@ package com.solace.spring.cloud.stream.binder.health.contributors;
 import org.springframework.boot.health.contributor.CompositeHealthContributor;
 import org.springframework.boot.health.contributor.HealthContributors;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 public final class BindingsHealthContributor implements CompositeHealthContributor {
-	private final Map<String, BindingHealthContributor> bindingHealthContributor = new HashMap<>();
+	private final Map<String, BindingHealthContributor> bindingHealthContributor = new ConcurrentHashMap<>();
 
 	public void addBindingContributor(String bindingName, BindingHealthContributor bindingHealthContributor) {
 		this.bindingHealthContributor.put(bindingName, bindingHealthContributor);
