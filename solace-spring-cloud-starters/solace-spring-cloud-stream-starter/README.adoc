@@ -1239,7 +1239,7 @@ An Error Queue can be provisioned for a particular consumer group by setting the
 
 Define a single `ErrorQueueMessagePostProcessor` bean to customize the JCSMP copy before the binder publishes it to an error queue. The original received message is provided for inspection; do not mutate it. The outgoing copy retains existing message properties, delivery-mode conversion, TTL and DMQ-eligibility settings. The binder controls the correlation key and destination.
 
-The following example retains an original publish topic and a failure ID if they are already present, so they survive a replay that publishes to a queue rather than to the original topic:
+The following example uses the received topic when available, replacing any stale topic property. For a queue delivery it retains an existing topic property. It also retains an existing failure ID, so both properties can survive a replay to a queue:
 
 [source,java]
 ----
@@ -1253,8 +1253,7 @@ import java.util.UUID;
 ErrorQueueMessagePostProcessor errorQueueMessagePostProcessor() {
     return (received, outgoing, failure) -> {
         SDTMap properties = outgoing.getProperties();
-        if (!properties.containsKey("originalPublishTopic")
-                && received.getDestination() instanceof Topic topic) {
+        if (received.getDestination() instanceof Topic topic) {
             properties.putString("originalPublishTopic", topic.getName());
         }
         if (!properties.containsKey("failureId")) {
@@ -1264,7 +1263,7 @@ ErrorQueueMessagePostProcessor errorQueueMessagePostProcessor() {
 }
 ----
 
-The original topic is captured only when the received destination is a topic; a queue destination cannot reveal a topic that was not previously saved. Ensure your replay publisher carries these properties forward. The optional `failure` can be a wrapper exception and is unavailable for explicit `REJECT` acknowledgments. For batch failures it describes the batch, not necessarily the individual message. Applications may use it to add diagnostic metadata, subject to their own privacy and message-size requirements.
+When the received destination is a topic, its name takes precedence over any saved value. A queue destination cannot reveal a topic that was not previously saved. Ensure your replay publisher carries these properties forward. The optional `failure` can be a wrapper exception and is unavailable for explicit `REJECT` acknowledgments. For batch failures it describes the batch, not necessarily the individual message. Applications may use it to add diagnostic metadata, subject to their own privacy and message-size requirements.
 
 The bean is shared across bindings and must be thread-safe. It runs once per error-queue publish attempt, including retries, so processors should be idempotent and avoid side effects. An exception from the processor counts as a failed publish attempt; after the configured attempts are exhausted, the original message is requeued as usual. A custom Spring Cloud Stream error handler replaces the binder's built-in handler and is not guaranteed to invoke this hook.
 

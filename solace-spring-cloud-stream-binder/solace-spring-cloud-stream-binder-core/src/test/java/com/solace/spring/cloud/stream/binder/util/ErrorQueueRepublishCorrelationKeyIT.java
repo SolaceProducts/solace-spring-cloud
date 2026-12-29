@@ -13,6 +13,7 @@ import com.solacesystems.jcsmp.JCSMPFactory;
 import com.solacesystems.jcsmp.JCSMPProperties;
 import com.solacesystems.jcsmp.JCSMPSession;
 import com.solacesystems.jcsmp.Queue;
+import com.solacesystems.jcsmp.SDTMap;
 import com.solacesystems.jcsmp.TextMessage;
 import com.solacesystems.jcsmp.BytesXMLMessage;
 import com.solacesystems.jcsmp.DeliveryMode;
@@ -86,9 +87,8 @@ public class ErrorQueueRepublishCorrelationKeyIT {
 		errorQueueInfrastructure = new ErrorQueueInfrastructure(producerManager, producerManagerKey,
 				errorQueue.getName(), new SolaceConsumerProperties(), (received, outgoing, cause) -> {
 					assertThat(cause).isSameAs(failure);
-					if (!outgoing.getProperties().containsKey("originalTopic")
-							&& received.getDestination() instanceof Topic originalTopic) {
-						outgoing.getProperties().putString("originalTopic", originalTopic.getName());
+					if (received.getDestination() instanceof Topic originalTopic) {
+						outgoing.getProperties().putString("originalPublishTopic", originalTopic.getName());
 					}
 					if (!outgoing.getProperties().containsKey("failureId")) {
 						outgoing.getProperties().putString("failureId", "failure-123");
@@ -98,13 +98,18 @@ public class ErrorQueueRepublishCorrelationKeyIT {
 			TextMessage message = JCSMPFactory.onlyInstance().createMessage(TextMessage.class);
 			message.setText("test");
 			message.setDeliveryMode(DeliveryMode.PERSISTENT);
+			SDTMap initialProperties = JCSMPFactory.onlyInstance().createMap();
+			initialProperties.putString("originalPublishTopic", "stale/topic");
+			message.setProperties(initialProperties);
 			producer.send(message, topic);
 			MessageContainer first = source.receive(5000);
 			assertThat(first).isNotNull();
+			assertThat(first.getMessage().getDestination()).isInstanceOf(Topic.class);
 			new ErrorQueueRepublishCorrelationKey(errorQueueInfrastructure, first, source, failure).handleError();
 			MessageContainer errorCopy = errorQueueFlow.receive(10000);
 			assertThat(errorCopy).isNotNull();
-			assertThat(errorCopy.getMessage().getProperties().getString("originalTopic")).isEqualTo(topic.getName());
+			assertThat(errorCopy.getMessage().getProperties().getString("originalPublishTopic"))
+					.isEqualTo(topic.getName());
 			assertThat(errorCopy.getMessage().getProperties().getString("failureId")).isEqualTo("failure-123");
 
 			BytesXMLMessage replay = JCSMPFactory.onlyInstance().createMessage(errorCopy.getMessage());
@@ -112,10 +117,12 @@ public class ErrorQueueRepublishCorrelationKeyIT {
 			errorQueueFlow.acknowledge(errorCopy);
 			MessageContainer second = source.receive(10000);
 			assertThat(second).isNotNull();
+			assertThat(second.getMessage().getDestination()).isInstanceOf(Queue.class);
 			new ErrorQueueRepublishCorrelationKey(errorQueueInfrastructure, second, source, failure).handleError();
 			MessageContainer replayedError = errorQueueFlow.receive(10000);
 			assertThat(replayedError).isNotNull();
-			assertThat(replayedError.getMessage().getProperties().getString("originalTopic")).isEqualTo(topic.getName());
+			assertThat(replayedError.getMessage().getProperties().getString("originalPublishTopic"))
+					.isEqualTo(topic.getName());
 			assertThat(replayedError.getMessage().getProperties().getString("failureId")).isEqualTo("failure-123");
 			errorQueueFlow.acknowledge(replayedError);
 		} finally {
