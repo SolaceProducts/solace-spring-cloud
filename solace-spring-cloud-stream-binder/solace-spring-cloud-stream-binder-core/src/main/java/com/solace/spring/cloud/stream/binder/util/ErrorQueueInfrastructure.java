@@ -1,14 +1,17 @@
 package com.solace.spring.cloud.stream.binder.util;
 
+import com.solace.spring.cloud.stream.binder.messaging.ErrorQueueMessagePostProcessor;
 import com.solace.spring.cloud.stream.binder.properties.SolaceConsumerProperties;
+import com.solacesystems.jcsmp.BytesXMLMessage;
 import com.solacesystems.jcsmp.ClosedFacilityException;
 import com.solacesystems.jcsmp.JCSMPException;
 import com.solacesystems.jcsmp.JCSMPFactory;
 import com.solacesystems.jcsmp.JCSMPTransportException;
 import com.solacesystems.jcsmp.Queue;
+import com.solacesystems.jcsmp.SDTMap;
 import com.solacesystems.jcsmp.StaleSessionException;
-import com.solacesystems.jcsmp.XMLMessage;
 import com.solacesystems.jcsmp.XMLMessageProducer;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.MessagingException;
@@ -18,20 +21,36 @@ public final class ErrorQueueInfrastructure {
 	private final String producerKey;
 	private final String errorQueueName;
 	private final SolaceConsumerProperties consumerProperties;
+	@Nullable private final ErrorQueueMessagePostProcessor postProcessor;
 	private final XMLMessageMapper xmlMessageMapper = new XMLMessageMapper();
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(ErrorQueueInfrastructure.class);
 
 	public ErrorQueueInfrastructure(JCSMPSessionProducerManager producerManager, String producerKey,
 									String errorQueueName, SolaceConsumerProperties consumerProperties) {
+		this(producerManager, producerKey, errorQueueName, consumerProperties, null);
+	}
+
+	public ErrorQueueInfrastructure(JCSMPSessionProducerManager producerManager, String producerKey,
+									String errorQueueName, SolaceConsumerProperties consumerProperties,
+									@Nullable ErrorQueueMessagePostProcessor postProcessor) {
 		this.producerManager = producerManager;
 		this.producerKey = producerKey;
 		this.errorQueueName = errorQueueName;
 		this.consumerProperties = consumerProperties;
+		this.postProcessor = postProcessor;
 	}
 
 	public void send(MessageContainer messageContainer, ErrorQueueRepublishCorrelationKey key) throws JCSMPException {
-		XMLMessage xmlMessage = xmlMessageMapper.mapError(messageContainer.getMessage(), consumerProperties);
+		BytesXMLMessage xmlMessage = xmlMessageMapper.mapError(messageContainer.getMessage(), consumerProperties);
+		if (postProcessor != null) {
+			SDTMap properties = JCSMPFactory.onlyInstance().createMap();
+			if (xmlMessage.getProperties() != null) {
+				properties.putAll(xmlMessage.getProperties());
+			}
+			xmlMessage.setProperties(properties);
+			postProcessor.postProcess(messageContainer.getMessage(), xmlMessage, key.getFailure());
+		}
 		xmlMessage.setCorrelationKey(key);
 		Queue queue = JCSMPFactory.onlyInstance().createQueue(errorQueueName);
 		XMLMessageProducer producer;
@@ -73,7 +92,13 @@ public final class ErrorQueueInfrastructure {
 
 	public ErrorQueueRepublishCorrelationKey createCorrelationKey(MessageContainer messageContainer,
 																  FlowReceiverContainer flowReceiverContainer) {
-		return new ErrorQueueRepublishCorrelationKey(this, messageContainer, flowReceiverContainer);
+		return createCorrelationKey(messageContainer, flowReceiverContainer, null);
+	}
+
+	public ErrorQueueRepublishCorrelationKey createCorrelationKey(MessageContainer messageContainer,
+																  FlowReceiverContainer flowReceiverContainer,
+																  @Nullable Throwable failure) {
+		return new ErrorQueueRepublishCorrelationKey(this, messageContainer, flowReceiverContainer, failure);
 	}
 
 	public String getErrorQueueName() {

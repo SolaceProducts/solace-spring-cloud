@@ -1,5 +1,6 @@
 package com.solace.spring.cloud.stream.binder.util;
 
+import com.solace.spring.cloud.stream.binder.messaging.ErrorQueueMessagePostProcessor;
 import com.solace.spring.cloud.stream.binder.properties.SolaceConsumerProperties;
 import com.solacesystems.jcsmp.BytesXMLMessage;
 import com.solacesystems.jcsmp.ClosedFacilityException;
@@ -7,6 +8,8 @@ import com.solacesystems.jcsmp.Destination;
 import com.solacesystems.jcsmp.JCSMPException;
 import com.solacesystems.jcsmp.JCSMPFactory;
 import com.solacesystems.jcsmp.JCSMPTransportException;
+import com.solacesystems.jcsmp.DeliveryMode;
+import com.solacesystems.jcsmp.SDTMap;
 import com.solacesystems.jcsmp.StaleSessionException;
 import com.solacesystems.jcsmp.XMLMessage;
 import com.solacesystems.jcsmp.XMLMessageProducer;
@@ -17,9 +20,11 @@ import org.junitpioneer.jupiter.cartesian.CartesianTest;
 import org.junitpioneer.jupiter.cartesian.CartesianTest.Values;
 import org.mockito.Mock;
 import org.mockito.Mockito;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 
@@ -43,6 +48,64 @@ class ErrorQueueInfrastructureTest {
 		errorQueueInfrastructure = new ErrorQueueInfrastructure(
 				producerManager, PRODUCER_KEY, ERROR_QUEUE_NAME, consumerProperties);
 		Mockito.when(messageContainer.getMessage()).thenReturn(inputMessage);
+	}
+
+	@Test
+	void postProcessorChangesOnlyTheOutgoingCopyAndPreservesMetadata(@Mock XMLMessageProducer producer)
+			throws Exception {
+		SDTMap properties = JCSMPFactory.onlyInstance().createMap();
+		properties.putString("failureId", "existing-id");
+		properties.putString("originalTopic", "orders/created");
+		inputMessage.setProperties(properties);
+		inputMessage.setDeliveryMode(DeliveryMode.DIRECT);
+		consumerProperties.setErrorMsgTtl(5000L);
+		RuntimeException failure = new RuntimeException("processing failed");
+		Mockito.when(correlationKey.getFailure()).thenReturn(failure);
+		Mockito.when(producerManager.get(PRODUCER_KEY)).thenReturn(producer);
+		ErrorQueueMessagePostProcessor processor = (received, outgoing, cause) -> {
+			assertThat(received).isSameAs(inputMessage);
+			assertThat(cause).isSameAs(failure);
+			assertThat(outgoing.getProperties().getString("failureId")).isEqualTo("existing-id");
+			outgoing.getProperties().putString("newMetadata", "added");
+		};
+		errorQueueInfrastructure = new ErrorQueueInfrastructure(producerManager, PRODUCER_KEY,
+				ERROR_QUEUE_NAME, consumerProperties, processor);
+
+		errorQueueInfrastructure.send(messageContainer, correlationKey);
+		ArgumentCaptor<XMLMessage> sent = ArgumentCaptor.forClass(XMLMessage.class);
+		Mockito.verify(producer).send(sent.capture(), any(Destination.class));
+		assertThat(sent.getValue().getProperties().getString("originalTopic")).isEqualTo("orders/created");
+		assertThat(sent.getValue().getProperties().getString("newMetadata")).isEqualTo("added");
+		assertThat(inputMessage.getProperties().containsKey("newMetadata")).isFalse();
+		assertThat(sent.getValue().getDeliveryMode()).isEqualTo(DeliveryMode.PERSISTENT);
+		assertThat(sent.getValue().getTimeToLive()).isEqualTo(5000L);
+		assertThat(sent.getValue().getCorrelationKey()).isSameAs(correlationKey);
+	}
+
+	@Test
+	void postProcessorFailureIsNotPublished(@Mock XMLMessageProducer producer) {
+		errorQueueInfrastructure = new ErrorQueueInfrastructure(producerManager, PRODUCER_KEY,
+				ERROR_QUEUE_NAME, consumerProperties, (received, outgoing, cause) -> {
+					throw new JCSMPException("customization failed");
+				});
+		assertThatThrownBy(() -> errorQueueInfrastructure.send(messageContainer, correlationKey))
+				.isInstanceOf(JCSMPException.class).hasMessage("customization failed");
+		Mockito.verifyNoInteractions(producerManager, producer);
+	}
+
+	@Test
+	void postProcessorFailureRetriesThenRequeues(@Mock FlowReceiverContainer flow) {
+		consumerProperties.setErrorQueueMaxDeliveryAttempts(2);
+		errorQueueInfrastructure = new ErrorQueueInfrastructure(producerManager, PRODUCER_KEY,
+				ERROR_QUEUE_NAME, consumerProperties, (received, outgoing, cause) -> {
+					throw new JCSMPException("customization failed");
+				});
+		ErrorQueueRepublishCorrelationKey key =
+				new ErrorQueueRepublishCorrelationKey(errorQueueInfrastructure, messageContainer, flow);
+		key.handleError();
+		assertThat(key.getErrorQueueDeliveryAttempt()).isEqualTo(2);
+		Mockito.verify(flow).requeue(messageContainer);
+		Mockito.verifyNoInteractions(producerManager);
 	}
 
 	/**

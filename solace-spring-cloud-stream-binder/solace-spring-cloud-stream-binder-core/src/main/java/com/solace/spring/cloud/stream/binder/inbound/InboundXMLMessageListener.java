@@ -168,7 +168,7 @@ public abstract sealed class InboundXMLMessageListener implements Runnable permi
 				} else {
 					LOGGER.warn("Exception thrown while processing XMLMessage {}. Message will be requeued.",
 							bytesXMLMessage.getMessageId(), e);
-					if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback)) {
+					if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback, e)) {
 						AckUtils.requeue(acknowledgmentCallback);
 					}
 				}
@@ -210,7 +210,7 @@ public abstract sealed class InboundXMLMessageListener implements Runnable permi
 						AckUtils.requeue(acknowledgmentCallback);
 					} else {
 						LOGGER.warn("Exception thrown while processing batch. Batch's messages will be requeued.", e);
-						if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback)) {
+						if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback, e)) {
 							AckUtils.requeue(acknowledgmentCallback);
 						}
 					}

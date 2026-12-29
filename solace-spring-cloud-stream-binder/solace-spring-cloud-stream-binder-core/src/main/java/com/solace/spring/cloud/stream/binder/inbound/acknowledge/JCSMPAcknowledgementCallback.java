@@ -71,6 +71,10 @@ final class JCSMPAcknowledgementCallback implements AcknowledgmentCallback {
    * defined.
    */
    boolean republishToErrorQueue() {
+    return republishToErrorQueue(null);
+  }
+
+  boolean republishToErrorQueue(@Nullable Throwable failure) {
     if (errorQueueInfrastructure == null) {
       return false;
     }
@@ -80,7 +84,7 @@ final class JCSMPAcknowledgementCallback implements AcknowledgmentCallback {
             errorQueueInfrastructure.getErrorQueueName());
 
      try {
-      errorQueueInfrastructure.createCorrelationKey(messageContainer, flowReceiverContainer).handleError();
+      errorQueueInfrastructure.createCorrelationKey(messageContainer, flowReceiverContainer, failure).handleError();
     } catch (Exception e) {
       throw new SolaceAcknowledgmentException(
           String.format("Failed to send XMLMessage %s to error queue",

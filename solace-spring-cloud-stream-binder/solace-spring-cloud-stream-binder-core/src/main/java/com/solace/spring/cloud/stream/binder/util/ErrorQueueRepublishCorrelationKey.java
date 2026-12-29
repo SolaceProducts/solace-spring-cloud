@@ -1,5 +1,6 @@
 package com.solace.spring.cloud.stream.binder.util;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -7,6 +8,7 @@ public final class ErrorQueueRepublishCorrelationKey {
 	private final ErrorQueueInfrastructure errorQueueInfrastructure;
 	private final MessageContainer messageContainer;
 	private final FlowReceiverContainer flowReceiverContainer;
+	@Nullable private final Throwable failure;
 	private long errorQueueDeliveryAttempt = 0;
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(ErrorQueueRepublishCorrelationKey.class);
@@ -14,9 +16,17 @@ public final class ErrorQueueRepublishCorrelationKey {
 	public ErrorQueueRepublishCorrelationKey(ErrorQueueInfrastructure errorQueueInfrastructure,
 											 MessageContainer messageContainer,
 											 FlowReceiverContainer flowReceiverContainer) {
+		this(errorQueueInfrastructure, messageContainer, flowReceiverContainer, null);
+	}
+
+	public ErrorQueueRepublishCorrelationKey(ErrorQueueInfrastructure errorQueueInfrastructure,
+											 MessageContainer messageContainer,
+											 FlowReceiverContainer flowReceiverContainer,
+											 @Nullable Throwable failure) {
 		this.errorQueueInfrastructure = errorQueueInfrastructure;
 		this.messageContainer = messageContainer;
 		this.flowReceiverContainer = flowReceiverContainer;
+		this.failure = failure;
 	}
 
 	public void handleSuccess() {
@@ -46,7 +56,7 @@ public final class ErrorQueueRepublishCorrelationKey {
 					break;
 				} catch (Exception e) {
 					LOGGER.warn("Could not send XMLMessage {} to error queue {}",
-							messageContainer.getMessage().getMessageId(), errorQueueInfrastructure.getErrorQueueName());
+							messageContainer.getMessage().getMessageId(), errorQueueInfrastructure.getErrorQueueName(), e);
 				}
 			}
 		}
@@ -63,6 +73,11 @@ public final class ErrorQueueRepublishCorrelationKey {
 	}
 	public String getErrorQueueName() {
 		return errorQueueInfrastructure.getErrorQueueName();
+	}
+
+	@Nullable
+	public Throwable getFailure() {
+		return failure;
 	}
 
 	long getErrorQueueDeliveryAttempt() {

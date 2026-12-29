@@ -1,6 +1,7 @@
 package com.solace.spring.cloud.stream.binder.inbound.acknowledge;
 
 import com.solace.spring.cloud.stream.binder.util.SolaceBatchAcknowledgementException;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.integration.acks.AcknowledgmentCallback;
@@ -90,7 +91,7 @@ final class JCSMPBatchAcknowledgementCallback implements AcknowledgmentCallback 
    * @return {@code true} if successful, {@code false} if {@code errorQueueInfrastructure} is not
    * defined or batch is already acknowledged.
    */
-  boolean republishToErrorQueue() {
+  boolean republishToErrorQueue(@Nullable Throwable failure) {
     if (!isErrorQueueEnabled()) {
       return false;
     }
@@ -107,7 +108,7 @@ final class JCSMPBatchAcknowledgementCallback implements AcknowledgmentCallback 
       JCSMPAcknowledgementCallback messageAcknowledgementCallback = acknowledgementCallbacks.get(
           msgIdx);
       try {
-        if (messageAcknowledgementCallback.republishToErrorQueue()) {
+        if (messageAcknowledgementCallback.republishToErrorQueue(failure)) {
           numAcked.getAndIncrement();
         }
       } catch (Exception e) {

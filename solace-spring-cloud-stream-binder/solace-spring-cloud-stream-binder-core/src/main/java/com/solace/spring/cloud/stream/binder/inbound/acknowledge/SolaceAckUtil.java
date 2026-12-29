@@ -1,6 +1,7 @@
 package com.solace.spring.cloud.stream.binder.inbound.acknowledge;
 
 import com.solace.spring.cloud.stream.binder.util.SolaceAcknowledgmentException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.integration.acks.AcknowledgmentCallback;
 
 /**
@@ -36,14 +37,25 @@ public final class SolaceAckUtil {
    * @throws SolaceAcknowledgmentException failed to send message to error queue.
    */
   public static boolean republishToErrorQueue(AcknowledgmentCallback ackCallback) {
+    return republishToErrorQueue(ackCallback, null);
+  }
+
+  /**
+   * Republish with the failure that caused processing to stop, when available.
+   *
+   * @param ackCallback the acknowledgment callback
+   * @param failure the processing failure, or {@code null} if unavailable
+   * @return whether the error queue handles this message
+   */
+  public static boolean republishToErrorQueue(AcknowledgmentCallback ackCallback, @Nullable Throwable failure) {
     if (ackCallback.isAcknowledged()) {
       return false;
     }
 
     if (ackCallback instanceof JCSMPAcknowledgementCallback jcsmpAckCallback) {
-      return jcsmpAckCallback.republishToErrorQueue();
+      return jcsmpAckCallback.republishToErrorQueue(failure);
     } else if (ackCallback instanceof JCSMPBatchAcknowledgementCallback jcsmpBatchAckCallback) {
-      return jcsmpBatchAckCallback.republishToErrorQueue();
+      return jcsmpBatchAckCallback.republishToErrorQueue(failure);
     }
 
     return false;
