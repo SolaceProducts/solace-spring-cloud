@@ -1237,7 +1237,7 @@ An Error Queue can be provisioned for a particular consumer group by setting the
 
 ==== Customizing Error Queue Messages
 
-Define a single `ErrorQueueMessagePostProcessor` bean to customize the JCSMP copy before the binder publishes it to an error queue. The original received message is provided for inspection; do not mutate it. The outgoing copy retains existing message properties, delivery-mode conversion, TTL and DMQ-eligibility settings. The binder controls the correlation key and destination.
+Define a single `ErrorQueueMessagePostProcessor` bean to customize the JCSMP copy before the binder publishes it to an error queue. The original received message is provided for inspection; do not mutate it. The outgoing copy retains existing message properties, delivery-mode conversion, TTL and DMQ-eligibility settings. Its properties map is a shallow copy, so nested maps and streams are shared with the received message and must not be mutated in place. The binder controls the correlation key and destination, and always publishes the copy as a guaranteed message: a `DIRECT` delivery mode set by the processor is replaced with `PERSISTENT`.
 
 The following example uses the received topic when available, replacing any stale topic property. For a queue delivery it retains an existing topic property. It also retains an existing failure ID, so both properties can survive a replay to a queue:
 
@@ -1265,7 +1265,9 @@ ErrorQueueMessagePostProcessor errorQueueMessagePostProcessor() {
 
 When the received destination is a topic, its name takes precedence over any saved value. A queue destination cannot reveal a topic that was not previously saved. Ensure your replay publisher carries these properties forward. The optional `failure` can be a wrapper exception and is unavailable for explicit `REJECT` acknowledgments. For batch failures it describes the batch, not necessarily the individual message. Applications may use it to add diagnostic metadata, subject to their own privacy and message-size requirements.
 
-The bean is shared across bindings and must be thread-safe. It runs once per error-queue publish attempt, including retries, so processors should be idempotent and avoid side effects. An exception from the processor counts as a failed publish attempt; after the configured attempts are exhausted, the original message is requeued as usual. A custom Spring Cloud Stream error handler replaces the binder's built-in handler and is not guaranteed to invoke this hook.
+The bean is shared across bindings and must be thread-safe. It runs once per error-queue publish attempt, including retries, so processors should be idempotent and avoid side effects. Retries after a broker rejection run on the JCSMP producer callback thread, so the processor must not block or make blocking JCSMP session calls. An exception from the processor counts as a failed publish attempt; after the configured attempts are exhausted, the original message is requeued as usual. A custom Spring Cloud Stream error handler replaces the binder's built-in handler and is not guaranteed to invoke this hook.
+
+WARNING: A processor that fails consistently, or that makes the message too large for the broker to accept, causes every error-queue publish attempt for that message to fail. The message is then requeued and redelivered repeatedly until the queue's max-redelivery count or DMQ applies. Keep added metadata bounded, for example a failure ID or a truncated exception message rather than a full stack trace.
 
 For explicitly configured binders with isolated application contexts, an application bean may not be visible to the binder. Use Spring Cloud Stream's `BinderCustomizer` to configure the processor on the desired binder instead:
 
@@ -1286,7 +1288,7 @@ BinderCustomizer errorQueueCustomizer(ErrorQueueMessagePostProcessor processor) 
 }
 ----
 
-Use the binder name to restrict customization when different binder instances require different behavior.
+Use the binder name to restrict customization when different binder instances require different behavior. Spring Cloud Stream applies only a single `BinderCustomizer` bean; if more than one is defined, none is applied, so combine all binder customizations into one bean.
 
 [NOTE]
 ====

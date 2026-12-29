@@ -4,6 +4,7 @@ import com.solace.spring.cloud.stream.binder.messaging.ErrorQueueMessagePostProc
 import com.solace.spring.cloud.stream.binder.properties.SolaceConsumerProperties;
 import com.solacesystems.jcsmp.BytesXMLMessage;
 import com.solacesystems.jcsmp.ClosedFacilityException;
+import com.solacesystems.jcsmp.DeliveryMode;
 import com.solacesystems.jcsmp.JCSMPException;
 import com.solacesystems.jcsmp.JCSMPFactory;
 import com.solacesystems.jcsmp.JCSMPTransportException;
@@ -50,6 +51,12 @@ public final class ErrorQueueInfrastructure {
 			}
 			xmlMessage.setProperties(properties);
 			postProcessor.postProcess(messageContainer.getMessage(), xmlMessage, key.getFailure());
+			// Settlement of the original message relies on a broker ack, which direct messages never receive
+			if (DeliveryMode.DIRECT.equals(xmlMessage.getDeliveryMode())) {
+				LOGGER.warn("Error queue message post-processor set delivery mode {}; publishing as {} instead",
+						DeliveryMode.DIRECT, DeliveryMode.PERSISTENT);
+				xmlMessage.setDeliveryMode(DeliveryMode.PERSISTENT);
+			}
 		}
 		xmlMessage.setCorrelationKey(key);
 		Queue queue = JCSMPFactory.onlyInstance().createQueue(errorQueueName);

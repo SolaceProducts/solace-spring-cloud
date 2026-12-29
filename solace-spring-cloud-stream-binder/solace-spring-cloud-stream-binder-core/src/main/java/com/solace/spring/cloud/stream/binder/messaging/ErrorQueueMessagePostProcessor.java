@@ -6,8 +6,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Customizes the outgoing copy of a failed message before an error queue publish attempt.
- * A single bean of this type is used by the binder. Implementations must be thread-safe
- * and must not mutate the received message.
+ * A single bean of this type is used by the binder. Implementations must be thread-safe,
+ * must not block, and must not mutate the received message. The binder always publishes
+ * the copy as a guaranteed message and controls its correlation key and destination.
  */
 @FunctionalInterface
 public interface ErrorQueueMessagePostProcessor {

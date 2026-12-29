@@ -83,6 +83,19 @@ class ErrorQueueInfrastructureTest {
 	}
 
 	@Test
+	void postProcessorCannotPublishDirect(@Mock XMLMessageProducer producer) throws Exception {
+		Mockito.when(producerManager.get(PRODUCER_KEY)).thenReturn(producer);
+		errorQueueInfrastructure = new ErrorQueueInfrastructure(producerManager, PRODUCER_KEY,
+				ERROR_QUEUE_NAME, consumerProperties,
+				(received, outgoing, cause) -> outgoing.setDeliveryMode(DeliveryMode.DIRECT));
+
+		errorQueueInfrastructure.send(messageContainer, correlationKey);
+		ArgumentCaptor<XMLMessage> sent = ArgumentCaptor.forClass(XMLMessage.class);
+		Mockito.verify(producer).send(sent.capture(), any(Destination.class));
+		assertThat(sent.getValue().getDeliveryMode()).isEqualTo(DeliveryMode.PERSISTENT);
+	}
+
+	@Test
 	void postProcessorFailureIsNotPublished(@Mock XMLMessageProducer producer) {
 		errorQueueInfrastructure = new ErrorQueueInfrastructure(producerManager, PRODUCER_KEY,
 				ERROR_QUEUE_NAME, consumerProperties, (received, outgoing, cause) -> {
