@@ -65,7 +65,7 @@ public final class BasicInboundXMLMessageListener extends InboundXMLMessageListe
 				LOGGER.warn("Failed to map {} to a Spring Message and no error channel " +
 						"was configured. Message will be rejected.", isBatched ? "a batch of XMLMessages" :
 						"an XMLMessage", e);
-				if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback)) {
+				if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback, e)) {
 					AckUtils.requeue(acknowledgmentCallback);
 				}
 			}

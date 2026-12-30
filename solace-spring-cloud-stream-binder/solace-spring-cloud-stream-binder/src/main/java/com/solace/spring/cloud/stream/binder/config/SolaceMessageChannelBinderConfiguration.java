@@ -3,6 +3,7 @@ package com.solace.spring.cloud.stream.binder.config;
 import com.solace.spring.cloud.stream.binder.SolaceMessageChannelBinder;
 import com.solace.spring.cloud.stream.binder.health.SolaceBinderHealthAccessor;
 import com.solace.spring.cloud.stream.binder.meter.SolaceMeterAccessor;
+import com.solace.spring.cloud.stream.binder.messaging.ErrorQueueMessagePostProcessor;
 import com.solace.spring.cloud.stream.binder.outbound.JCSMPOutboundMessageHandler;
 import com.solace.spring.cloud.stream.binder.properties.SolaceBinderConfigurationProperties;
 import com.solace.spring.cloud.stream.binder.properties.SolaceExtendedBindingProperties;
@@ -55,12 +56,14 @@ public final class SolaceMessageChannelBinderConfiguration {
 			SolaceEndpointProvisioner solaceEndpointProvisioner,
 			@Nullable ProducerMessageHandlerCustomizer<JCSMPOutboundMessageHandler> producerCustomizer,
 			@Nullable SolaceBinderHealthAccessor solaceBinderHealthAccessor,
-			@Nullable SolaceMeterAccessor solaceMeterAccessor) {
+			@Nullable SolaceMeterAccessor solaceMeterAccessor,
+			@Nullable ErrorQueueMessagePostProcessor errorQueueMessagePostProcessor) {
 		SolaceMessageChannelBinder binder = new SolaceMessageChannelBinder(solaceSessionManager, solaceEndpointProvisioner);
 		binder.setExtendedBindingProperties(solaceExtendedBindingProperties);
 		binder.setProducerMessageHandlerCustomizer(producerCustomizer);
 		binder.setSolaceMeterAccessor(solaceMeterAccessor);
 		binder.setSolaceBinderHealthAccessor(solaceBinderHealthAccessor);
+		binder.setErrorQueueMessagePostProcessor(errorQueueMessagePostProcessor);
 		return binder;
 	}
 

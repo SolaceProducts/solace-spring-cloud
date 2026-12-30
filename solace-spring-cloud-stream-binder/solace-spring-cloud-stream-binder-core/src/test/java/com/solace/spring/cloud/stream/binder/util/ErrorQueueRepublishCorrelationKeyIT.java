@@ -13,11 +13,16 @@ import com.solacesystems.jcsmp.JCSMPFactory;
 import com.solacesystems.jcsmp.JCSMPProperties;
 import com.solacesystems.jcsmp.JCSMPSession;
 import com.solacesystems.jcsmp.Queue;
+import com.solacesystems.jcsmp.SDTMap;
 import com.solacesystems.jcsmp.TextMessage;
+import com.solacesystems.jcsmp.BytesXMLMessage;
+import com.solacesystems.jcsmp.DeliveryMode;
+import com.solacesystems.jcsmp.Topic;
 import com.solacesystems.jcsmp.XMLMessageProducer;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -46,6 +51,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class ErrorQueueRepublishCorrelationKeyIT {
 	private Queue errorQueue;
 	private XMLMessageProducer producer;
+	private JCSMPSessionProducerManager producerManager;
+	private String producerManagerKey;
 	private final AtomicReference<FlowReceiverContainer> flowReceiverContainerReference = new AtomicReference<>();
 	private ErrorQueueInfrastructure errorQueueInfrastructure;
 
@@ -53,12 +60,12 @@ public class ErrorQueueRepublishCorrelationKeyIT {
 
 	@BeforeEach
 	public void setUp(JCSMPSession jcsmpSession) throws Exception {
-		String producerManagerKey = UUID.randomUUID().toString();
+		producerManagerKey = UUID.randomUUID().toString();
 		DefaultSolaceSessionManager defaultSolaceSessionManager = Mockito.mock(
 				DefaultSolaceSessionManager.class);
 		Mockito.when(defaultSolaceSessionManager.getSession()).thenReturn(jcsmpSession);
 
-		JCSMPSessionProducerManager producerManager = new JCSMPSessionProducerManager(
+		producerManager = new JCSMPSessionProducerManager(
 				defaultSolaceSessionManager);
 		producer = producerManager.get(producerManagerKey);
 
@@ -66,6 +73,62 @@ public class ErrorQueueRepublishCorrelationKeyIT {
 				RandomStringUtils.randomAlphanumeric(20), new SolaceConsumerProperties()));
 		errorQueue = JCSMPFactory.onlyInstance().createQueue(errorQueueInfrastructure.getErrorQueueName());
 		jcsmpSession.provision(errorQueue, new EndpointProperties(), JCSMPSession.WAIT_FOR_CONFIRM);
+	}
+
+	@Test
+	void postProcessorPreservesMetadataAcrossBrokerReplay(JCSMPSession session, Queue durableQueue) throws Exception {
+		Topic topic = JCSMPFactory.onlyInstance().createTopic("error-hook/" + UUID.randomUUID());
+		session.addSubscription(durableQueue, topic, JCSMPSession.WAIT_FOR_CONFIRM);
+		FlowReceiverContainer source = createFlowReceiverContainer(session, durableQueue);
+		FlowReceiverContainer errorQueueFlow = new FlowReceiverContainer(session, errorQueue, false,
+				new EndpointProperties(), new ConsumerFlowProperties());
+		errorQueueFlow.bind();
+		RuntimeException failure = new RuntimeException("processing failed");
+		errorQueueInfrastructure = new ErrorQueueInfrastructure(producerManager, producerManagerKey,
+				errorQueue.getName(), new SolaceConsumerProperties(), (received, outgoing, cause) -> {
+					assertThat(cause).isSameAs(failure);
+					if (received.getDestination() instanceof Topic originalTopic) {
+						outgoing.getProperties().putString("originalPublishTopic", originalTopic.getName());
+					}
+					if (!outgoing.getProperties().containsKey("failureId")) {
+						outgoing.getProperties().putString("failureId", "failure-123");
+					}
+				});
+		try {
+			TextMessage message = JCSMPFactory.onlyInstance().createMessage(TextMessage.class);
+			message.setText("test");
+			message.setDeliveryMode(DeliveryMode.PERSISTENT);
+			SDTMap initialProperties = JCSMPFactory.onlyInstance().createMap();
+			initialProperties.putString("originalPublishTopic", "stale/topic");
+			message.setProperties(initialProperties);
+			producer.send(message, topic);
+			MessageContainer first = source.receive(5000);
+			assertThat(first).isNotNull();
+			assertThat(first.getMessage().getDestination()).isInstanceOf(Topic.class);
+			new ErrorQueueRepublishCorrelationKey(errorQueueInfrastructure, first, source, failure).handleError();
+			MessageContainer errorCopy = errorQueueFlow.receive(10000);
+			assertThat(errorCopy).isNotNull();
+			assertThat(errorCopy.getMessage().getProperties().getString("originalPublishTopic"))
+					.isEqualTo(topic.getName());
+			assertThat(errorCopy.getMessage().getProperties().getString("failureId")).isEqualTo("failure-123");
+
+			BytesXMLMessage replay = JCSMPFactory.onlyInstance().createMessage(errorCopy.getMessage());
+			producer.send(replay, durableQueue);
+			errorQueueFlow.acknowledge(errorCopy);
+			MessageContainer second = source.receive(10000);
+			assertThat(second).isNotNull();
+			assertThat(second.getMessage().getDestination()).isInstanceOf(Queue.class);
+			new ErrorQueueRepublishCorrelationKey(errorQueueInfrastructure, second, source, failure).handleError();
+			MessageContainer replayedError = errorQueueFlow.receive(10000);
+			assertThat(replayedError).isNotNull();
+			assertThat(replayedError.getMessage().getProperties().getString("originalPublishTopic"))
+					.isEqualTo(topic.getName());
+			assertThat(replayedError.getMessage().getProperties().getString("failureId")).isEqualTo("failure-123");
+			errorQueueFlow.acknowledge(replayedError);
+		} finally {
+			errorQueueFlow.unbind();
+			session.removeSubscription(durableQueue, topic, JCSMPSession.WAIT_FOR_CONFIRM);
+		}
 	}
 
 	@AfterEach

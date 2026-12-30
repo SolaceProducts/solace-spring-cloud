@@ -66,6 +66,7 @@ public class SolaceBinderConfigIT {
 				binderConfiguration.provisioningProvider(solaceSessionManager),
 				null,
 				null,
+				null,
 				null);
 		try {
 			String vpnName = jcsmpProperties.getStringProperty(JCSMPProperties.VPN_NAME);

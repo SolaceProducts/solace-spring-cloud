@@ -5,6 +5,7 @@ import com.solace.spring.cloud.stream.binder.inbound.BatchCollector;
 import com.solace.spring.cloud.stream.binder.inbound.JCSMPInboundChannelAdapter;
 import com.solace.spring.cloud.stream.binder.inbound.JCSMPMessageSource;
 import com.solace.spring.cloud.stream.binder.meter.SolaceMeterAccessor;
+import com.solace.spring.cloud.stream.binder.messaging.ErrorQueueMessagePostProcessor;
 import com.solace.spring.cloud.stream.binder.outbound.JCSMPOutboundMessageHandler;
 import com.solace.spring.cloud.stream.binder.properties.SolaceConsumerProperties;
 import com.solace.spring.cloud.stream.binder.properties.SolaceExtendedBindingProperties;
@@ -54,6 +55,7 @@ public class SolaceMessageChannelBinder
 	private SolaceExtendedBindingProperties extendedBindingProperties = new SolaceExtendedBindingProperties();
 	private static final SolaceMessageHeaderErrorMessageStrategy errorMessageStrategy = new SolaceMessageHeaderErrorMessageStrategy();
 	@Nullable private SolaceBinderHealthAccessor solaceBinderHealthAccessor;
+	@Nullable private ErrorQueueMessagePostProcessor errorQueueMessagePostProcessor;
 
 	public SolaceMessageChannelBinder(SolaceSessionManager solaceSessionManager, SolaceEndpointProvisioner solaceEndpointProvisioner) {
 		super(new String[0], solaceEndpointProvisioner);
@@ -124,7 +126,7 @@ public class SolaceMessageChannelBinder
 					sessionProducerManager,
 					errorHandlerProducerKey,
 					solaceDestination.getErrorQueueName(),
-					properties.getExtension()));
+					properties.getExtension(), errorQueueMessagePostProcessor));
 		}
 
 		ErrorInfrastructure errorInfra = registerErrorInfrastructure(destination, group, properties);
@@ -180,7 +182,7 @@ public class SolaceMessageChannelBinder
 						new ErrorQueueInfrastructure(sessionProducerManager,
 								errorHandlerProducerKey,
 								solaceDestination.getErrorQueueName(),
-								consumerProperties.getExtension()));
+								consumerProperties.getExtension(), errorQueueMessagePostProcessor));
 			}
 
 			ErrorInfrastructure errorInfra = registerErrorInfrastructure(destination, group,
@@ -243,6 +245,16 @@ public class SolaceMessageChannelBinder
 
 	public void setSolaceBinderHealthAccessor(@Nullable SolaceBinderHealthAccessor solaceBinderHealthAccessor) {
 		this.solaceBinderHealthAccessor = solaceBinderHealthAccessor;
+	}
+
+	/**
+	 * Set the processor used by error-queue publishers created by this binder.
+	 * Configure this before consumer bindings are created, for example using a
+	 * Spring Cloud Stream {@code BinderCustomizer}.
+	 * @param postProcessor the processor, or {@code null} to disable customization
+	 */
+	public void setErrorQueueMessagePostProcessor(@Nullable ErrorQueueMessagePostProcessor postProcessor) {
+		this.errorQueueMessagePostProcessor = postProcessor;
 	}
 
 	/**

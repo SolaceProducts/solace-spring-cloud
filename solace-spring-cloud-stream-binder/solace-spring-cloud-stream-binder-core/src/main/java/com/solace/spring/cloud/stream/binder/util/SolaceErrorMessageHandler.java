@@ -63,7 +63,7 @@ public final class SolaceErrorMessageHandler implements MessageHandler {
 
 		for(AcknowledgmentCallback acknowledgmentCallback : acknowledgmentCallbacks) {
 			try {
-				if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback)) {
+				if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback, errorMessage.getPayload())) {
 					AckUtils.requeue(acknowledgmentCallback);
 				}
 			} catch (SolaceAcknowledgmentException e) {

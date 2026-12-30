@@ -168,7 +168,7 @@ public final class JCSMPMessageSource extends AbstractMessageSource<Object> impl
 			//TODO If one day the errorChannel or attributesHolder can be retrieved, use those instead
 			logger.warn("XMLMessage {} cannot be consumed. It will be requeued",
 					messageContainer.getMessage().getMessageId(), e);
-			if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback)) {
+			if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback, e)) {
 				AckUtils.requeue(acknowledgmentCallback);
 			}
 			return null;
@@ -193,7 +193,7 @@ public final class JCSMPMessageSource extends AbstractMessageSource<Object> impl
 					.collect(Collectors.toList()), acknowledgmentCallback, false, smfMessageReaderProperties);
 		} catch (Exception e) {
 			logger.warn("Message batch cannot be consumed. It will be requeued", e);
-			if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback)) {
+			if (!SolaceAckUtil.republishToErrorQueue(acknowledgmentCallback, e)) {
 				AckUtils.requeue(acknowledgmentCallback);
 			}
 			return null;
