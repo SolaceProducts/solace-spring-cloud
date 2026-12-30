@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
  * A single bean of this type is used by the binder. Implementations must be thread-safe,
  * must not block, and must not mutate the received message. The binder always publishes
  * the copy as a guaranteed message and controls its correlation key and destination.
+ * <p>
+ * The outgoing copy's user properties map is a shallow copy of the received message's
+ * properties. Replacing or adding top-level entries is safe, but nested maps and streams
+ * are shared with the received message and must not be modified in place; put a new
+ * nested map or stream instead.
  */
 @FunctionalInterface
 public interface ErrorQueueMessagePostProcessor {
@@ -19,7 +24,7 @@ public interface ErrorQueueMessagePostProcessor {
 	 * error queue retry and requeue policy.
 	 *
 	 * @param receivedMessage the original received JCSMP message
-	 * @param errorQueueMessage the mutable outgoing copy
+	 * @param errorQueueMessage the outgoing copy; its properties map is a shallow copy
 	 * @param failure the processing failure, if available
 	 * @throws JCSMPException if the message cannot be customized
 	 */

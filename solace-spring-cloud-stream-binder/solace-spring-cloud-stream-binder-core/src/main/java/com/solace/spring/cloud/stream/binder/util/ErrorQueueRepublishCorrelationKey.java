@@ -55,8 +55,11 @@ public final class ErrorQueueRepublishCorrelationKey {
 					errorQueueInfrastructure.send(messageContainer, this);
 					break;
 				} catch (Exception e) {
-					LOGGER.warn("Could not send XMLMessage {} to error queue {}",
-							messageContainer.getMessage().getMessageId(), errorQueueInfrastructure.getErrorQueueName(), e);
+					LOGGER.warn("Could not send XMLMessage {} to error queue {}: {}",
+							messageContainer.getMessage().getMessageId(), errorQueueInfrastructure.getErrorQueueName(),
+							e.toString());
+					LOGGER.debug("Error queue send failure for XMLMessage {}",
+							messageContainer.getMessage().getMessageId(), e);
 				}
 			}
 		}
